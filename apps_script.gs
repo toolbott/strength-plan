@@ -242,22 +242,56 @@ function rebuildDashboard() {
   for (let c = 2; c <= 32; c++) d.setColumnWidth(c, 36);
   d.setFrozenColumns(1);
 
-  // --- Tab 2: Log (Clean wide-column Recent Workouts & Gaps table) ---
+  // --- Tab 2: Log (Detailed, human-readable workout history with weights & reps) ---
+  const DAY_TITLES = {
+    A: 'Day A · Legs + Chest + Triceps',
+    B: 'Day B · Back + Glutes + Biceps',
+    C: 'Day C · Glutes + Shoulders + Arms',
+    T: 'Travel · No equipment',
+    U: 'Travel · Mini bands',
+    P: 'Pelvic floor primer'
+  };
+  const EX_META = {
+    goblet:['Goblet squat','lb'], incline:['Incline dumbbell press','lb'], deadbug:['Weighted dead bug',''],
+    split:['Split squat → Bulgarian','lb'], pushup:['Push-up (your level)',''], ohtri:['Cable overhead triceps','pin'],
+    rdl:['Dumbbell Romanian deadlift','lb'], chinup:['Assisted chin-up','assist'], sideplank:['Side plank','sec'],
+    hipthrust:['Hip thrust','lb'], csrow:['Chest-supported row','lb'], curl:['Dumbbell bicep curl','lb'],
+    slthrust:['Single-leg hip thrust','lb'], ohp:['Seated shoulder press','lb'], cablerow:['Seated cable row','pin'],
+    lunge:['Dumbbell reverse lunge','lb'], latraise:['Cable lateral raise','pin'], pushdown:['Cable triceps pushdown','pin'],
+    bwsquat:['Slow bodyweight squat',''], tpushup:['Incline push-up',''], bwdeadbug:['Dead bug (no weights)',''],
+    bwlunge:['Slow reverse lunge',''], dip:['Chair triceps dip',''], ytraise:['Floor Y-T raise',''],
+    bandsquat:['Banded squat (slow)',''], pullapart:['Mini band pull-apart',''], bandthrust:['Banded hip thrust','']
+  };
+  function fmtSet_(id, x) {
+    const m = EX_META[id] || [id, ''];
+    const u = m[1];
+    const hasW = x.w !== '' && x.w != null;
+    if (u === 'sec') return x.r + ' sec';
+    if (hasW && u === 'lb') return x.w + ' lb × ' + x.r;
+    if (hasW && u === 'pin') return 'Pin ' + x.w + ' × ' + x.r;
+    if (hasW && u === 'assist') return 'Assist ' + x.w + ' × ' + x.r;
+    return x.r + ' reps';
+  }
+
   let lg = ss.getSheetByName(LOG);
   if (!lg) lg = ss.insertSheet(LOG, 1);
+  lg.setFrozenRows(0);
   lg.clear();
-  const hdrs = ['Date', 'Workout', 'Body Parts Trained', 'Minutes', 'Feeling', 'Days Since Prev', 'Notes'];
-  lg.getRange(1, 1, 1, hdrs.length).setValues([hdrs]).setFontWeight('bold').setFontSize(10)
-    .setBackground('#1F2421').setFontColor('#FAF7F0').setVerticalAlignment('middle');
-  lg.setRowHeight(1, 30);
+  lg.getRange(1, 1, 1, 6).merge().setValue('📋 Detailed Workout Log — Weights, Reps & Gaps')
+    .setFontSize(14).setFontWeight('bold').setFontColor('#FAF7F0').setBackground('#1F2421')
+    .setVerticalAlignment('middle');
+  lg.setRowHeight(1, 34);
 
   const rev = sessions.slice().reverse();
-  const tableRows = [];
+  let lr = 3;
+  if (!rev.length) {
+    lg.getRange(lr, 1).setValue('No workouts logged yet.').setFontColor('#5E635F');
+  }
   for (let i = 0; i < rev.length; i++) {
     const x = rev[i];
     const dt = new Date(x.date);
     const code = x.mode === 'primer' ? 'P' : x.day;
-    const label = x.mode === 'primer' ? 'Primer only' : x.day === 'T' ? 'Travel (bodyweight)' : x.day === 'U' ? 'Travel (bands)' : 'Day ' + x.day;
+    const col = DAY_BADGE[code] || ['#1F2421', '#ffffff'];
     let gap = '';
     for (let j = i + 1; j < rev.length; j++) {
       if (rev[j].mode !== 'primer') {
@@ -265,26 +299,65 @@ function rebuildDashboard() {
         const a0 = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
         const b0 = new Date(p.getFullYear(), p.getMonth(), p.getDate());
         const g = Math.round((a0 - b0) / 86400000);
-        gap = g === 0 ? 'Same day' : g === 1 ? '1 day' : g + ' days';
+        gap = g === 0 ? 'Same day' : g === 1 ? '1 day gap' : g + ' days gap';
         break;
       }
     }
-    tableRows.push([
+    const modeTxt = x.mode === 'primer' ? 'Primer only' : x.mode === 'short' ? 'Short version' : (x.rounds || 2) + ' rounds';
+    const meta1 = Math.max(1, Math.round((x.dur || 0) / 60)) + ' min · ' + modeTxt;
+    const feelTxt = x.feel == null ? '' : 'Felt: ' + (FEEL_TXT[x.feel] || '');
+    const gapTxt = x.mode === 'primer' ? '' : (gap || 'First workout!');
+
+    // Workout header banner
+    lg.getRange(lr, 1, 1, 6).setValues([[
       Utilities.formatDate(dt, tz, 'EEE, MMM d, yyyy'),
-      label,
-      (DAY_PARTS[code] || []).join(', '),
-      Math.max(1, Math.round((x.dur || 0) / 60)) + ' min',
-      x.feel == null ? '' : (FEEL_TXT[x.feel] || ''),
-      x.mode === 'primer' ? '—' : (gap || 'First!'),
-      x.notes || ''
-    ]);
+      DAY_TITLES[code] || ('Day ' + x.day),
+      meta1,
+      feelTxt,
+      gapTxt,
+      x.notes ? 'Note: ' + x.notes : ''
+    ]]).setBackground(col[0]).setFontColor(col[1]).setFontWeight('bold').setFontSize(10).setVerticalAlignment('middle');
+    lg.setRowHeight(lr, 28);
+    lr++;
+
+    // Group sets by exercise
+    const order = [];
+    const byEx = {};
+    (x.sets || []).forEach(s => {
+      if (!byEx[s.id]) { byEx[s.id] = {}; order.push(s.id); }
+      byEx[s.id][s.round] = s;
+    });
+
+    if (order.length) {
+      lg.getRange(lr, 1, 1, 6).setValues([['Exercise', 'Round 1', 'Round 2', 'Round 3', 'Round 4', 'Body Parts']])
+        .setBackground('#F3EFE6').setFontColor('#5E635F').setFontWeight('bold').setFontSize(9);
+      lr++;
+      const exRows = order.map((id, idx) => {
+        const m = EX_META[id] || [id, ''];
+        const r = byEx[id];
+        return [
+          m[0],
+          r[1] ? fmtSet_(id, r[1]) : '',
+          r[2] ? fmtSet_(id, r[2]) : '',
+          r[3] ? fmtSet_(id, r[3]) : '',
+          r[4] ? fmtSet_(id, r[4]) : '',
+          idx === 0 ? (DAY_PARTS[code] || []).join(', ') : ''
+        ];
+      });
+      lg.getRange(lr, 1, exRows.length, 6).setValues(exRows).setFontSize(10).setVerticalAlignment('middle')
+        .setBackground('#ffffff')
+        .setBorder(true, true, true, true, true, true, '#E5DFD2', SpreadsheetApp.BorderStyle.SOLID);
+      lg.setRowHeights(lr, exRows.length, 24);
+      lr += exRows.length;
+    } else {
+      lg.getRange(lr, 1, 1, 6).setValues([['(No sets logged — ' + (DAY_PARTS[code] || []).join(', ') + ')', '', '', '', '', '']])
+        .setFontSize(9).setFontColor('#5E635F').setBackground('#ffffff');
+      lr++;
+    }
+    lr++; // blank spacer row between workouts
   }
-  if (tableRows.length) {
-    lg.getRange(2, 1, tableRows.length, hdrs.length).setValues(tableRows).setFontSize(10).setVerticalAlignment('middle')
-      .setBorder(true, true, true, true, true, true, '#E5DFD2', SpreadsheetApp.BorderStyle.SOLID);
-    lg.setRowHeights(2, tableRows.length, 26);
-  }
-  const widths = [135, 135, 250, 80, 95, 120, 260];
+
+  const widths = [230, 120, 120, 120, 110, 260];
   widths.forEach((w, idx) => lg.setColumnWidth(idx + 1, w));
   lg.setFrozenRows(1);
 }
