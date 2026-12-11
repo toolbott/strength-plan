@@ -95,6 +95,7 @@ function rebuildDashboard() {
   // --- Tab 1: Dashboard (Summary + Monthly Body-Part Calendar) ---
   let d = ss.getSheetByName(DASH);
   if (!d) d = ss.insertSheet(DASH, 0);
+  d.setFrozenColumns(0);
   d.clear();
   d.setHiddenGridlines(false);
 
@@ -128,9 +129,12 @@ function rebuildDashboard() {
 
   const lastTxt = daysSince === null ? '—' : daysSince === 0 ? 'Today' : daysSince === 1 ? 'Yesterday' : daysSince + ' days ago';
 
-  // Title banner
-  d.getRange(1, 1, 1, 19).merge().setValue('💪 My Strength Plan — Visual Progress')
-    .setFontSize(15).setFontWeight('bold').setFontColor('#FAF7F0').setBackground('#1F2421')
+  // Title banner (keep A1 unmerged so column 1 can be frozen cleanly)
+  d.getRange(1, 1).setValue('💪 Strength Plan')
+    .setFontSize(12).setFontWeight('bold').setFontColor('#C8E636').setBackground('#1F2421')
+    .setVerticalAlignment('middle');
+  d.getRange(1, 2, 1, 16).merge().setValue('Visual Progress Dashboard')
+    .setFontSize(14).setFontWeight('bold').setFontColor('#FAF7F0').setBackground('#1F2421')
     .setVerticalAlignment('middle');
   d.setRowHeight(1, 36);
 
