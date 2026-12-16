@@ -85,6 +85,18 @@ function doGet() {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('💪 Strength Plan')
+    .addItem('Refresh Dashboard & Log', 'refreshFromMenu')
+    .addToUi();
+}
+
+function refreshFromMenu() {
+  rebuildDashboard();
+  SpreadsheetApp.getActive().toast('Dashboard & Log refreshed!', '💪 Strength Plan', 3);
+}
+
 function rebuildDashboard() {
   const ss = SpreadsheetApp.getActive();
   const tz = ss.getSpreadsheetTimeZone() || 'America/Los_Angeles';
@@ -100,34 +112,29 @@ function rebuildDashboard() {
   d.setHiddenGridlines(false);
 
   const now = new Date();
-  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const wd0 = (today0.getDay() + 6) % 7;
-  const mon = new Date(today0.getTime() - wd0 * 86400000);
-  const mo0 = new Date(now.getFullYear(), now.getMonth(), 1);
-
-  const thisWeek = workouts.filter(x => new Date(x.date) >= mon).length;
-  const thisMonth = workouts.filter(x => new Date(x.date) >= mo0).length;
   const homeCount = workouts.filter(x => x.day === 'A' || x.day === 'B' || x.day === 'C').length;
   const planWeek = ((Math.floor(Math.max(0, homeCount + (settings.offset || 0)) / 3)) % 12) + 1;
 
-  let daysSince = null;
-  let longestGap = 0;
+  let histGap = 0;
   let prevDay0 = null;
   workouts.forEach(x => {
     const dt = new Date(x.date);
     const cur0 = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
     if (prevDay0) {
       const gap = Math.round((cur0 - prevDay0) / 86400000);
-      if (gap > longestGap) longestGap = gap;
+      if (gap > histGap) histGap = gap;
     }
     prevDay0 = cur0;
   });
-  if (prevDay0) {
-    daysSince = Math.max(0, Math.round((today0 - prevDay0) / 86400000));
-    if (daysSince > longestGap) longestGap = daysSince;
-  }
 
-  const lastTxt = daysSince === null ? '—' : daysSince === 0 ? 'Today' : daysSince === 1 ? 'Yesterday' : daysSince + ' days ago';
+  // Live TODAY()-based formulas so stats never go stale between workouts
+  const cntExpr = 'COUNTIFS(Workouts!B2:B,">0",Workouts!E2:E,"<>primer")';
+  const lastDateExpr = 'INT(MAXIFS(Workouts!B2:B,Workouts!B2:B,">0",Workouts!E2:E,"<>primer"))';
+  const weekFormula = '=COUNTIFS(Workouts!B2:B,">="&(TODAY()-WEEKDAY(TODAY(),3)),Workouts!E2:E,"<>primer")&" of 3"';
+  const monthFormula = '=COUNTIFS(Workouts!B2:B,">="&DATE(YEAR(TODAY()),MONTH(TODAY()),1),Workouts!E2:E,"<>primer")';
+  const lastFormula = '=IF(' + cntExpr + '=0,"—",IF(TODAY()-' + lastDateExpr + '<=0,"Today",IF(TODAY()-' + lastDateExpr + '=1,"Yesterday",(TODAY()-' + lastDateExpr + ')&" days ago")))';
+  const gapExpr = 'MAX(' + histGap + ',MAX(0,TODAY()-' + lastDateExpr + '))';
+  const gapFormula = '=IF(' + cntExpr + '=0,"—",' + gapExpr + '&IF(' + gapExpr + '=1," day"," days"))';
 
   // Title banner (keep A1 unmerged so column 1 can be frozen cleanly)
   d.getRange(1, 1).setValue('💪 Strength Plan')
@@ -140,19 +147,21 @@ function rebuildDashboard() {
 
   // Spacious summary cards (col A = 1st card, then 3 columns each so nothing ever clips!)
   const stats = [
-    ['Total workouts', String(workouts.length), 1, 1],
-    ['This week', thisWeek + ' of 3', 2, 3],
-    ['This month', String(thisMonth), 5, 3],
-    ['Last workout', lastTxt, 8, 3],
-    ['Longest gap', workouts.length ? longestGap + (longestGap === 1 ? ' day' : ' days') : '—', 11, 3],
+    ['Total workouts', '=' + cntExpr, 1, 1],
+    ['This week', weekFormula, 2, 3],
+    ['This month', monthFormula, 5, 3],
+    ['Last workout', lastFormula, 8, 3],
+    ['Longest gap', gapFormula, 11, 3],
     ['Plan week', 'Week ' + planWeek + ' / 12', 14, 3]
   ];
   stats.forEach(st => {
     d.getRange(2, st[2], 1, st[3]).merge().setValue(st[0]).setFontSize(9).setFontWeight('bold')
       .setFontColor('#5E635F').setBackground('#F3EFE6').setHorizontalAlignment('center').setVerticalAlignment('middle');
-    d.getRange(3, st[2], 1, st[3]).merge().setValue(st[1]).setFontSize(13).setFontWeight('bold')
+    d.getRange(3, st[2], 1, st[3]).merge().setFontSize(13).setFontWeight('bold')
       .setFontColor('#1F2421').setBackground('#ffffff').setHorizontalAlignment('center').setVerticalAlignment('middle')
       .setBorder(true, true, true, true, false, false, '#E5DFD2', SpreadsheetApp.BorderStyle.SOLID);
+    if (String(st[1]).charAt(0) === '=') d.getRange(3, st[2]).setFormula(st[1]);
+    else d.getRange(3, st[2]).setValue(st[1]);
   });
   d.setRowHeight(2, 22);
   d.setRowHeight(3, 30);
