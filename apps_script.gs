@@ -16,26 +16,48 @@ const BODY_ROWS = [
 ];
 
 const DAY_PARTS = {
-  A: ['Legs', 'Chest', 'Triceps', 'Core / Pelvic'],
-  B: ['Back', 'Glutes', 'Biceps', 'Core / Pelvic'],
-  C: ['Glutes', 'Legs', 'Shoulders', 'Back', 'Triceps', 'Core / Pelvic'],
-  T: ['Glutes', 'Legs', 'Chest', 'Back', 'Triceps', 'Core / Pelvic', 'Travel'],
-  U: ['Glutes', 'Legs', 'Chest', 'Back', 'Triceps', 'Core / Pelvic', 'Travel'],
-  P: ['Core / Pelvic']
+  A:  ['Legs', 'Chest', 'Triceps', 'Core / Pelvic'],
+  B:  ['Back', 'Glutes', 'Biceps', 'Core / Pelvic'],
+  C:  ['Glutes', 'Legs', 'Shoulders', 'Back', 'Triceps', 'Core / Pelvic'],
+  TA: ['Legs', 'Chest', 'Triceps', 'Core / Pelvic', 'Travel'],
+  UA: ['Legs', 'Chest', 'Triceps', 'Core / Pelvic', 'Travel'],
+  TB: ['Back', 'Glutes', 'Biceps', 'Core / Pelvic', 'Travel'],
+  UB: ['Back', 'Glutes', 'Biceps', 'Core / Pelvic', 'Travel'],
+  TC: ['Glutes', 'Legs', 'Shoulders', 'Back', 'Triceps', 'Core / Pelvic', 'Travel'],
+  UC: ['Glutes', 'Legs', 'Shoulders', 'Back', 'Triceps', 'Core / Pelvic', 'Travel'],
+  T:  ['Glutes', 'Legs', 'Chest', 'Back', 'Triceps', 'Core / Pelvic', 'Travel'],
+  U:  ['Glutes', 'Legs', 'Chest', 'Back', 'Triceps', 'Core / Pelvic', 'Travel'],
+  P:  ['Core / Pelvic']
 };
 
 const DAY_BADGE = {
-  A: ['#C8E636', '#1F2421'],
-  B: ['#6E8EFF', '#ffffff'],
-  C: ['#FF6B4A', '#ffffff'],
-  T: ['#1F2421', '#FAF7F0'],
-  U: ['#1F2421', '#FAF7F0'],
-  P: ['#2E9E6E', '#ffffff']
+  A:  ['#C8E636', '#1F2421'],
+  B:  ['#6E8EFF', '#ffffff'],
+  C:  ['#FF6B4A', '#ffffff'],
+  TA: ['#1F2421', '#C8E636'],
+  UA: ['#1F2421', '#C8E636'],
+  TB: ['#1F2421', '#6E8EFF'],
+  UB: ['#1F2421', '#6E8EFF'],
+  TC: ['#1F2421', '#FF6B4A'],
+  UC: ['#1F2421', '#FF6B4A'],
+  T:  ['#1F2421', '#FAF7F0'],
+  U:  ['#1F2421', '#FAF7F0'],
+  P:  ['#2E9E6E', '#ffffff']
 };
 
 const FEEL_TXT = ['Too rough', 'Tough', 'Okay', 'Good', 'Strong!'];
 const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 const WDAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+function dayLabel_(x) {
+  if (x.mode === 'primer') return 'Primer';
+  const d = String(x.day || '');
+  if (d === 'T') return 'Travel (bodyweight)';
+  if (d === 'U') return 'Travel (bands)';
+  if (d.length === 2 && d[0] === 'T') return 'Travel Day ' + d[1] + ' (bodyweight)';
+  if (d.length === 2 && d[0] === 'U') return 'Travel Day ' + d[1] + ' (bands)';
+  return 'Day ' + d;
+}
 
 function sheet_() {
   const ss = SpreadsheetApp.getActive();
@@ -59,7 +81,7 @@ function doPost(e) {
   const s = sheet_();
   const ids = s.getRange(1, 1, Math.max(1, s.getLastRow()), 1).getValues().map(r => String(r[0]));
   (data.sessions || []).forEach(x => {
-    const row = [x.id, new Date(x.date), x.mode === 'primer' ? 'Primer' : x.day === 'T' ? 'Travel (bodyweight)' : x.day === 'U' ? 'Travel (bands)' : 'Day ' + x.day,
+    const row = [x.id, new Date(x.date), dayLabel_(x),
       Math.round((x.dur || 0) / 60), x.mode || 'full', x.rounds,
       x.feel == null ? '' : x.feel + 1, x.notes || '',
       (x.sets || []).map(t => t.id + ' R' + t.round + ': ' + (t.w ? t.w + 'x' : '') + t.r).join('; '),
@@ -112,8 +134,8 @@ function rebuildDashboard() {
   d.setHiddenGridlines(false);
 
   const now = new Date();
-  const homeCount = workouts.filter(x => x.day === 'A' || x.day === 'B' || x.day === 'C').length;
-  const planWeek = ((Math.floor(Math.max(0, homeCount + (settings.offset || 0)) / 3)) % 12) + 1;
+  const planCount = workouts.filter(x => ['A','B','C','TA','TB','TC','UA','UB','UC'].indexOf(x.day) > -1).length;
+  const planWeek = ((Math.floor(Math.max(0, planCount + (settings.offset || 0)) / 3)) % 12) + 1;
 
   let histGap = 0;
   let prevDay0 = null;
@@ -205,7 +227,8 @@ function rebuildDashboard() {
       const main = list.find(x => x.mode !== 'primer') || list[0];
       if (main) {
         const code = main.mode === 'primer' ? 'P' : main.day;
-        wVals.push(code === 'T' || code === 'U' ? '✈' : code);
+        const badgeTxt = (code === 'T' || code === 'U') ? '✈' : (code.length === 2 && (code[0] === 'T' || code[0] === 'U')) ? '✈' + code[1] : code;
+        wVals.push(badgeTxt);
         const col = DAY_BADGE[code] || ['#1F2421', '#ffffff'];
         wBgs.push(col[0]); wFgs.push(col[1]);
       } else {
@@ -253,12 +276,18 @@ function rebuildDashboard() {
 
   // --- Tab 2: Log (Detailed, human-readable workout history with weights & reps) ---
   const DAY_TITLES = {
-    A: 'Day A · Legs + Chest + Triceps',
-    B: 'Day B · Back + Glutes + Biceps',
-    C: 'Day C · Glutes + Shoulders + Arms',
-    T: 'Travel · No equipment',
-    U: 'Travel · Mini bands',
-    P: 'Pelvic floor primer'
+    A:  'Day A · Legs + Chest + Triceps',
+    B:  'Day B · Back + Glutes + Biceps',
+    C:  'Day C · Glutes + Shoulders + Arms',
+    TA: '✈ Travel Day A (no equipment) · Legs + Chest + Triceps',
+    TB: '✈ Travel Day B (no equipment) · Back + Glutes + Biceps',
+    TC: '✈ Travel Day C (no equipment) · Glutes + Shoulders + Arms',
+    UA: '✈ Travel Day A (mini bands) · Legs + Chest + Triceps',
+    UB: '✈ Travel Day B (mini bands) · Back + Glutes + Biceps',
+    UC: '✈ Travel Day C (mini bands) · Glutes + Shoulders + Arms',
+    T:  'Travel · No equipment',
+    U:  'Travel · Mini bands',
+    P:  'Pelvic floor primer'
   };
   const EX_META = {
     goblet:['Goblet squat','lb'], incline:['Incline dumbbell press','lb'], deadbug:['Weighted dead bug',''],
@@ -268,6 +297,12 @@ function rebuildDashboard() {
     slthrust:['Single-leg hip thrust','lb'], ohp:['Seated shoulder press','lb'], cablerow:['Seated cable row','pin'],
     lunge:['Dumbbell reverse lunge','lb'], latraise:['Cable lateral raise','pin'], pushdown:['Cable triceps pushdown','pin'],
     bwsquat:['Slow bodyweight squat',''], tpushup:['Incline push-up',''], bwdeadbug:['Dead bug (no weights)',''],
+    bwsplit:['Slow split squat',''], negpushup:['Slow-lowering push-up',''], bandohtri:['Banded overhead triceps',''],
+    bwrdl:['Single-leg hip hinge',''], pronerow:['Floor W-row (towel pull)',''], bwthrust:['Sofa / bed hip thrust',''],
+    bagcurl:['Backpack / tote bicep curl',''], bandlatpull:['Banded lat pulldown',''], bandrow:['Banded bow-and-arrow row',''],
+    bandcurl:['Banded bicep curl',''], bwslthrust:['Single-leg hip thrust (no weight)',''], wallslide:['Wall slide shoulder press',''],
+    bwlatraise:['Slow lateral arm raise',''], bandohp:['Banded overhead press',''], bandlat:['Banded lateral raise',''],
+    bandpushdown:['Banded triceps pressdown',''],
     bwlunge:['Slow reverse lunge',''], dip:['Chair triceps dip',''], ytraise:['Floor Y-T raise',''],
     bandsquat:['Banded squat (slow)',''], pullapart:['Mini band pull-apart',''], bandthrust:['Banded hip thrust','']
   };
